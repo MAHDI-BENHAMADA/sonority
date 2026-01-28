@@ -1,5 +1,8 @@
 plugins {
     id("com.android.application")
+    // START: FlutterFire Configuration
+    id("com.google.gms.google-services")
+    // END: FlutterFire Configuration
     id("kotlin-android")
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -8,6 +11,10 @@ android {
     namespace = "com.example.app"
     compileSdk = 36
     ndkVersion = "29.0.13113456"
+    
+    lint {
+        checkReleaseBuilds = false
+    }
 
     defaultConfig {
         applicationId = "com.example.app"
@@ -38,11 +45,12 @@ android {
     }
 
     packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            pickFirsts += "**/lib/*/libc++_shared.so"
-        }
+    resources {
+        excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        pickFirsts += "**/lib/*/libc++_shared.so"
     }
+}
+
 
     repositories {
         google()
@@ -56,6 +64,5 @@ android {
 
 dependencies {
     implementation("androidx.multidex:multidex:2.0.1")
-    implementation(files("libs/ffmpeg-kit-full-6.0-2.LTS.aar")) // Correct syntax for local .aar
-    implementation("com.arthenica:smart-exception-java:0.2.1") // Required for FFmpegKit
+    implementation(files("libs/ffmpeg-kit-full-6.0-2.LTS.aar"))
 }

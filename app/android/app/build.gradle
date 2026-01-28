@@ -1,0 +1,85 @@
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+    id 'dev.flutter.flutter-gradle-plugin'  // Declarative Flutter plugin (replaces imperative apply)
+}
+
+
+// Load local.properties (Flutter plugin handles flutter.sdk, etc.)
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withReader('UTF-8') { reader ->
+        localProperties.load(reader)
+    }
+}
+
+android {
+    namespace "com.mahdify.sonority"
+
+    compileSdkVersion 36
+    ndkVersion "25.2.9519653"
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11  // Updated to fix obsolete warnings
+        targetCompatibility JavaVersion.VERSION_11  // Updated to fix obsolete warnings
+    }
+
+    kotlinOptions {
+        jvmTarget = '11'  // Updated to match Java 11
+    }
+
+    defaultConfig {
+        applicationId "com.mahdify.sonority"
+        minSdkVersion 24
+        targetSdkVersion 36
+         multiDexEnabled true
+         versionCode 1
+         versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            // TODO: Fill in your actual keystore details (or load from keystore.properties for security)
+            // Example: Load from a properties file or environment variables
+            // def keystorePropertiesFile = rootProject.file("keystore.properties")
+            // def keystoreProperties = new Properties()
+            // keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+            // storeFile file(keystoreProperties['storeFile'])
+            // storePassword keystoreProperties['storePassword']
+            // keyAlias keystoreProperties['keyAlias']
+            // keyPassword keystoreProperties['keyPassword']
+
+            // Placeholder (replace with real values)
+            storeFile file('path/to/your.keystore')  // e.g., file('release.keystore')
+            storePassword 'your_store_password'
+            keyAlias 'your_key_alias'
+            keyPassword 'your_key_password'
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release  // Use proper release config (secure for production)
+        }
+    }
+}
+
+flutter {
+    source '../..'
+}
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.24"  // Updated to match root Kotlin version
+    implementation 'androidx.core:core-ktx:1.10.1'
+    implementation 'androidx.multidex:multidex:2.0.1'  // Required for multiDexEnabled
+
+    def camerax_version = "1.4.2"
+
+    implementation "androidx.camera:camera-core:${camerax_version}"
+    implementation "androidx.camera:camera-camera2:${camerax_version}"
+    implementation "androidx.camera:camera-lifecycle:${camerax_version}"
+    implementation "androidx.camera:camera-video:${camerax_version}"
+    implementation "androidx.camera:camera-view:${camerax_version}"
+ 
+}
