@@ -1,0 +1,19 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index 8e0a3d1..d7c6f5e 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -1,6 +1,7 @@
+ group 'com.arthenica.ffmpegkit.flutter'
+ version '4.5.1'
+ 
+ buildscript {
+     ext.kotlin_version = '1.6.10'
+     repositories {
+@@ -15,6 +16,7 @@ buildscript {
+ }
+ 
+ android {
++    namespace "com.arthenica.ffmpegkit.flutter"
+     compileSdkVersion 33
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_1_8
