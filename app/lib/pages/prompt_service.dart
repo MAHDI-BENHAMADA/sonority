@@ -3,9 +3,13 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_config.dart';
 
 class PromptService {
-  static const apiKey = 'REDACTED_GEMINI_KEY';
+  static Uri _endpoint(String path) {
+    final base = AppConfig.backendBaseUrl.trim();
+    return Uri.parse('$base$path');
+  }
 
   Future<List<String>> _loadUserInterests() async {
     final prefs = await SharedPreferences.getInstance();
@@ -20,27 +24,17 @@ class PromptService {
       return "- Speak clearly and comfortably.\n- Maintain eye contact.\n- Pace yourself.| \"The only way to do great work is to love what you do.\" - Steve Jobs";
     }
 
+    if (!AppConfig.hasBackendUrl) {
+      return "Backend not configured. Set APP_BACKEND_URL.|Keep practicing!";
+    }
+
     debugPrint("--- GEMINI DEBUG: Preparing Request ---");
 
-    final promptText = '''
-You are a speech coach. 
-Based on this transcript: "${transcript.length > 500 ? transcript.substring(0, 500) : transcript}..."
-And these user notes: "$userNotes"
-Provide exactly 3 short, actionable bullet points (max 10 words each) for the user to improve in their NEXT session.
-Also, provide 1 short motivational quote at the end.
-Strictly follow this format with the pipe separator:
-- Advice 1
-- Advice 2
-- Advice 3
-|
-"Quote" - Author
-''';
+    final shortTranscript =
+        transcript.length > 500 ? transcript.substring(0, 500) : transcript;
 
     try {
-      // FIX: Using 'gemini-flash-latest' which corresponds to 1.5 Flash (higher quota)
-      final url = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$apiKey',
-      );
+      final url = _endpoint('/ai/feedback');
 
       debugPrint("--- GEMINI DEBUG: Sending to $url ---");
 
@@ -48,17 +42,8 @@ Strictly follow this format with the pipe separator:
         url,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
-          "contents": [
-            {
-              "parts": [
-                {"text": promptText}
-              ]
-            }
-          ],
-          "generationConfig": {
-            "temperature": 0.7,
-            "maxOutputTokens": 200,
-          }
+          'transcript': shortTranscript,
+          'userNotes': userNotes,
         }),
       );
 
@@ -66,10 +51,9 @@ Strictly follow this format with the pipe separator:
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        final result =
-            data['candidates']?[0]?['content']?['parts']?[0]?['text'];
+        final result = data['feedback'] ?? data['text'] ?? data['result'];
         debugPrint("--- GEMINI DEBUG: Success! ---");
-        return result ?? "Failed to generate feedback.|Keep going!";
+        return result?.toString() ?? "Failed to generate feedback.|Keep going!";
       } else {
         debugPrint("--- GEMINI DEBUG: ERROR RESPONSE ---");
         debugPrint(response.body);
@@ -93,41 +77,21 @@ Strictly follow this format with the pipe separator:
       return "No interests found. Add interests in the menu!";
     }
 
+    if (!AppConfig.hasBackendUrl) {
+      return "Backend not configured. Set APP_BACKEND_URL.";
+    }
+
     final random = Random();
     final selected = interests[random.nextInt(interests.length)];
-    final promptText = '''
-You are a creative assistant for a speaking practice app.
-Generate a single, short, open-ended speaking prompt (max 20 words) about the topic: "$selected".
-Make it unique, reflective, and non-repetitive. Avoid generic advice.
-Return only the prompt.
-''';
-
     try {
-      final url = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$apiKey',
-      );
+      final url = _endpoint('/ai/prompt');
 
       debugPrint("--- GEMINI DEBUG (Prompt): Sending Request ---");
 
       final response = await http.post(
         url,
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          "contents": [
-            {
-              "parts": [
-                {"text": promptText}
-              ]
-            }
-          ],
-          "generationConfig": {
-            "temperature": 0.9,
-            "topK": 20,
-            "topP": 0.95,
-            "maxOutputTokens": 60,
-            "candidateCount": 1
-          }
-        }),
+        body: jsonEncode({'topic': selected}),
       );
 
       debugPrint(
@@ -135,9 +99,8 @@ Return only the prompt.
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        final generated =
-            data['candidates']?[0]?['content']?['parts']?[0]?['text'];
-        return generated?.trim();
+        final generated = data['prompt'] ?? data['text'] ?? data['result'];
+        return generated?.toString().trim();
       } else {
         debugPrint("--- GEMINI DEBUG (Prompt): ERROR ${response.body} ---");
       }

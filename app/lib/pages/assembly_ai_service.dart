@@ -2,12 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'native_audio_service.dart';
+import '../config/app_config.dart';
 
 class AssemblyAIService {
-  static const String _baseUrl = 'https://api.assemblyai.com/v2';
-  final String apiKey;
+  AssemblyAIService();
 
-  AssemblyAIService(this.apiKey);
+  Uri _endpoint(String path) {
+    final base = AppConfig.backendBaseUrl.trim();
+    return Uri.parse('$base$path');
+  }
 
   Future<File> _extractAudio(File videoFile) async {
     final audioPath = await NativeAudioService.extractAudio(videoFile.path);
@@ -15,16 +18,20 @@ class AssemblyAIService {
   }
 
   Future<String> uploadFile(File file) async {
-    final bytes = await file.readAsBytes();
-    final response = await http.post(
-      Uri.parse('$_baseUrl/upload'),
-      headers: {
-        'authorization': apiKey,
-        'transfer-encoding': 'chunked',
-        'content-type': 'audio/wav',
-      },
-      body: bytes,
+    if (!AppConfig.hasBackendUrl) {
+      throw Exception('Backend not configured. Set APP_BACKEND_URL.');
+    }
+
+    final request = http.MultipartRequest(
+      'POST',
+      _endpoint('/transcription/upload'),
     );
+    request.files.add(
+      await http.MultipartFile.fromPath('file', file.path),
+    );
+
+    final streamedResponse = await request.send();
+    final response = await http.Response.fromStream(streamedResponse);
 
     if (response.statusCode == 200) {
       return jsonDecode(response.body)['upload_url'];
@@ -34,12 +41,13 @@ class AssemblyAIService {
   }
 
   Future<String> createTranscript(String audioUrl) async {
+    if (!AppConfig.hasBackendUrl) {
+      throw Exception('Backend not configured. Set APP_BACKEND_URL.');
+    }
+
     final response = await http.post(
-      Uri.parse('$_baseUrl/transcript'),
-      headers: {
-        'authorization': apiKey,
-        'content-type': 'application/json',
-      },
+      _endpoint('/transcription/create'),
+      headers: {'content-type': 'application/json'},
       body: jsonEncode({
         'audio_url': audioUrl,
         'disfluencies': true,
@@ -64,8 +72,7 @@ class AssemblyAIService {
       while (true) {
         await Future.delayed(const Duration(seconds: 2));
         final transcript = await http.get(
-          Uri.parse('$_baseUrl/transcript/$transcriptId'),
-          headers: {'authorization': apiKey},
+          _endpoint('/transcription/$transcriptId'),
         );
 
         final data = jsonDecode(transcript.body);
@@ -84,9 +91,12 @@ class AssemblyAIService {
   }
 
   Future<String> getTranscript(String transcriptId) async {
+    if (!AppConfig.hasBackendUrl) {
+      throw Exception('Backend not configured. Set APP_BACKEND_URL.');
+    }
+
     final response = await http.get(
-      Uri.parse('$_baseUrl/transcript/$transcriptId'),
-      headers: {'authorization': apiKey},
+      _endpoint('/transcription/$transcriptId'),
     );
 
     if (response.statusCode == 200) {

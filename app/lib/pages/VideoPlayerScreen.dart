@@ -61,7 +61,7 @@ class _VideoPlayerGuidedScreenState extends State<VideoPlayerGuidedScreen>
   @override
   void initState() {
     super.initState();
-    _assemblyAI = AssemblyAIService('REDACTED_ASSEMBLYAI_KEY');
+    _assemblyAI = AssemblyAIService();
     _initialize();
   }
 
