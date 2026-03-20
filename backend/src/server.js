@@ -2,6 +2,9 @@ const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
 const dotenv = require('dotenv');
+const fs = require('fs');
+const path = require('path');
+const { Readable } = require('stream');
 
 dotenv.config();
 
@@ -28,8 +31,13 @@ app.use(
 );
 app.use(express.json({ limit: '1mb' }));
 
+const uploadsDir = path.join(__dirname, '..', 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
 const upload = multer({
-  storage: multer.memoryStorage(),
+  dest: uploadsDir,
   limits: { fileSize: 60 * 1024 * 1024 },
 });
 
@@ -131,9 +139,13 @@ app.post('/transcription/upload', upload.single('file'), async (req, res) => {
   try {
     requireEnv('ASSEMBLYAI_API_KEY', assemblyAiKey);
 
-    if (!req.file?.buffer) {
+    if (!req.file || !req.file.path) {
       return res.status(400).json({ error: 'file is required' });
     }
+
+    // Convert the Node file stream to a Web Stream for native fetch
+    const fileStream = fs.createReadStream(req.file.path);
+    const webStream = Readable.toWeb(fileStream);
 
     const response = await fetch('https://api.assemblyai.com/v2/upload', {
       method: 'POST',
@@ -141,16 +153,26 @@ app.post('/transcription/upload', upload.single('file'), async (req, res) => {
         authorization: assemblyAiKey,
         'content-type': req.file.mimetype || 'audio/wav',
       },
-      body: req.file.buffer,
+      body: webStream,
+      duplex: 'half' // Required when body is a ReadableStream in Node.js
     });
 
     const data = await response.json();
+    
+    // Clean up the temporary file from disk asynchronously
+    fs.unlink(req.file.path, (err) => {
+      if (err) console.error("Failed to delete temp file:", err);
+    });
+
     if (!response.ok) {
       return res.status(response.status).json({ error: data?.error || 'AssemblyAI upload failed' });
     }
 
     res.json({ upload_url: data.upload_url });
   } catch (err) {
+    if (req.file && req.file.path) {
+      fs.unlink(req.file.path, () => {});
+    }
     sendError(res, err);
   }
 });
