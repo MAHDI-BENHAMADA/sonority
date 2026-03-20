@@ -48,6 +48,7 @@ class _CameraPageState extends State<CameraPage> with TickerProviderStateMixin {
 
   // --- TIMER STATE ---
   Timer? _recordingTimer;
+  Timer? _bgRecordingTimeout;
   Duration _recordDuration = Duration.zero;
 
   @override
@@ -109,6 +110,7 @@ class _CameraPageState extends State<CameraPage> with TickerProviderStateMixin {
     _breatheController.dispose();
     _timerSlideController.dispose();
     _recordingTimer?.cancel();
+    _bgRecordingTimeout?.cancel();
 
     try {
       if (_controller.value.isRecordingVideo) {
@@ -134,6 +136,19 @@ class _CameraPageState extends State<CameraPage> with TickerProviderStateMixin {
     try {
       await _controller.startVideoRecording();
       _bgRecordingStartTime = DateTime.now();
+
+      // Implement a rolling buffer: refresh the background recording every 2 mins
+      // to avoid unconstrained background growth that consumes storage and battery.
+      _bgRecordingTimeout?.cancel();
+      _bgRecordingTimeout = Timer(const Duration(minutes: 2), () async {
+        // Only restart if the user isn't actively recording a targeted clip
+        if (mounted && !_isRecording) {
+            try {
+                await _controller.stopVideoRecording();
+                _startBackgroundRecording(); // Instantly restart the buffer
+            } catch (_) {}
+        }
+      });
     } catch (_) {}
   }
 
