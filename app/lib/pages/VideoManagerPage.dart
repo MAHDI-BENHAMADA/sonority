@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -8,6 +9,23 @@ import 'package:video_thumbnail/video_thumbnail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'VideoPlayerScreen.dart';
+
+// Debounce helper for search
+class _Debouncer {
+  final Duration delay;
+  Timer? _timer;
+
+  _Debouncer({this.delay = const Duration(milliseconds: 300)});
+
+  void run(VoidCallback action) {
+    _timer?.cancel();
+    _timer = Timer(delay, action);
+  }
+
+  void dispose() {
+    _timer?.cancel();
+  }
+}
 
 class VideoManagerPage extends StatefulWidget {
   final VoidCallback onReviewCompleted;
@@ -22,11 +40,16 @@ class VideoManagerPage extends StatefulWidget {
 }
 
 class _VideoManagerPageState extends State<VideoManagerPage> {
-  List<FileSystemEntity> _videos = [];
+  List<FileSystemEntity> _videos = <FileSystemEntity>[];
+  List<FileSystemEntity> _filteredVideos = <FileSystemEntity>[];
   final Map<String, String?> _thumbnailCache = {};
   final Map<String, DateTime> _fileDates = {};
   final Map<String, int> _fileSizes = {};
   bool _isLoading = true;
+  bool _needsStoragePermission = false;
+  final _searchController = TextEditingController();
+  late final _searchDebouncer = _Debouncer();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -34,46 +57,96 @@ class _VideoManagerPageState extends State<VideoManagerPage> {
     _loadVideos();
   }
 
-  // ... [Keep _getStoragePath, _loadVideos, _getOrGenerateThumbnail, _deleteVideo as is] ...
-  Future<String> _getStoragePath() async {
-    // ... [Original Code] ...
+  @override
+  void dispose() {
+    _searchDebouncer.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  /// Perform search with debounce
+  void _performSearch(String query) {
+    _searchDebouncer.run(() {
+      setState(() {
+        _searchQuery = query.toLowerCase();
+        _filteredVideos = _videos
+            .where((video) =>
+                video.path.toLowerCase().contains(_searchQuery))
+            .toList();
+      });
+    });
+  }
+
+  Future<bool> _ensureStorageAccess() async {
+    if (!Platform.isAndroid) return true;
+
     try {
-      if (Platform.isAndroid) {
-        final androidInfo = await DeviceInfoPlugin().androidInfo;
-        if (androidInfo.version.sdkInt >= 30) {
-          if (!await Permission.manageExternalStorage.isGranted) {
-            await Permission.manageExternalStorage.request();
-          }
-        } else {
-          if (!await Permission.storage.isGranted) {
-            await Permission.storage.request();
-          }
-        }
+      final androidInfo = await DeviceInfoPlugin().androidInfo;
+      if (androidInfo.version.sdkInt >= 30) {
+        final status = await Permission.manageExternalStorage.status;
+        if (status.isGranted) return true;
+        final result = await Permission.manageExternalStorage.request();
+        return result.isGranted;
       }
 
-      final primaryDir = Directory('/storage/emulated/0/sonority');
-      if (!await primaryDir.exists()) {
-        await primaryDir.create(recursive: true);
+      final status = await Permission.storage.status;
+      if (status.isGranted) return true;
+      final result = await Permission.storage.request();
+      return result.isGranted;
+    } catch (e) {
+      print('Permission check failed: $e');
+      return false;
+    }
+  }
+
+  // ... [Keep _getStoragePath, _loadVideos, _getOrGenerateThumbnail, _deleteVideo as is] ...
+  Future<String?> _getStoragePath() async {
+    try {
+      if (!Platform.isAndroid) {
+        final fallbackDir = await getApplicationDocumentsDirectory();
+        return fallbackDir.path;
       }
-      return primaryDir.path;
+
+      final hasAccess = await _ensureStorageAccess();
+      if (!hasAccess) {
+        return null;
+      }
+
+      return '/storage/emulated/0/sonority';
     } catch (e) {
       print('Primary storage failed: $e');
-      final fallbackDir = await getApplicationDocumentsDirectory();
-      return fallbackDir.path;
+      return null;
     }
   }
 
   Future<void> _loadVideos() async {
     // ... [Original Code] ...
     if (!mounted) return;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _needsStoragePermission = false;
+    });
 
     try {
-      final videoDir = Directory(await _getStoragePath());
+      final storagePath = await _getStoragePath();
+      if (storagePath == null) {
+        if (mounted) {
+          setState(() {
+            _videos = <FileSystemEntity>[];
+            _filteredVideos = <FileSystemEntity>[];
+            _isLoading = false;
+            _needsStoragePermission = true;
+          });
+        }
+        return;
+      }
+
+      final videoDir = Directory(storagePath);
       if (!await videoDir.exists()) {
         if (mounted) {
           setState(() {
-            _videos = [];
+            _videos = <FileSystemEntity>[];
+            _filteredVideos = <FileSystemEntity>[];
             _isLoading = false;
           });
         }
@@ -81,8 +154,9 @@ class _VideoManagerPageState extends State<VideoManagerPage> {
       }
 
       final files = await videoDir.list().toList();
-      final videos =
-          files.where((f) => f.path.toLowerCase().endsWith('.mp4')).toList();
+      final videos = files
+          .where((f) => f.path.toLowerCase().endsWith('.mp4'))
+          .toList(growable: false);
 
       _fileDates.clear();
       _fileSizes.clear();
@@ -97,24 +171,42 @@ class _VideoManagerPageState extends State<VideoManagerPage> {
 
       if (mounted) {
         setState(() {
-          _videos = videos
-            ..sort((a, b) {
-              final aDate = _fileDates[a.path] ?? DateTime(0);
-              final bDate = _fileDates[b.path] ?? DateTime(0);
-              return bDate.compareTo(aDate); // Newest first
-            });
+          _videos = (videos
+                ..sort((a, b) {
+                  final aDate = _fileDates[a.path] ?? DateTime(0);
+                  final bDate = _fileDates[b.path] ?? DateTime(0);
+                  return bDate.compareTo(aDate); // Newest first
+                }))
+              .toList(growable: false);
+          _filteredVideos =
+              _searchQuery.isEmpty ? _videos : _performSearchSync();
           _isLoading = false;
         });
       }
     } catch (e) {
       print('Error loading videos: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load videos: $e')),
-        );
-        setState(() => _isLoading = false);
+        final isStorageIssue = e.toString().contains('Permission denied') ||
+            e is FileSystemException;
+        setState(() {
+          _isLoading = false;
+          _needsStoragePermission = isStorageIssue;
+        });
+        if (!isStorageIssue) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to load videos: $e')),
+          );
+        }
       }
     }
+  }
+
+  /// Synchronous search to apply immediately after loading
+  List<FileSystemEntity> _performSearchSync() {
+    if (_searchQuery.isEmpty) return _videos;
+    return _videos
+        .where((video) => video.path.toLowerCase().contains(_searchQuery))
+        .toList(growable: false);
   }
 
   Future<String?> _getOrGenerateThumbnail(String videoPath) async {
@@ -152,7 +244,9 @@ class _VideoManagerPageState extends State<VideoManagerPage> {
 
         if (mounted) {
           setState(() {
-            _videos.removeWhere((f) => f.path == file.path);
+            _videos = List.from(_videos)..removeWhere((f) => f.path == file.path);
+            _filteredVideos = List.from(_filteredVideos)
+              ..removeWhere((f) => f.path == file.path);
             _thumbnailCache.remove(file.path); // Remove from cache
             _fileDates.remove(file.path);
             _fileSizes.remove(file.path);
@@ -258,7 +352,10 @@ class _VideoManagerPageState extends State<VideoManagerPage> {
 
   @override
   Widget build(BuildContext context) {
-    // ... [Keep build method as is] ...
+    final displayList = _filteredVideos.isEmpty && _searchQuery.isEmpty 
+        ? _videos 
+        : _filteredVideos;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF0F0F7),
       body: Stack(
@@ -266,7 +363,52 @@ class _VideoManagerPageState extends State<VideoManagerPage> {
           _isLoading
               ? const Center(
                   child: CircularProgressIndicator(color: Colors.black54))
-              : _videos.isEmpty
+              : _needsStoragePermission
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.folder_open,
+                                size: 48, color: Colors.black54),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Storage access is needed to load your videos.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.black87,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Your videos are still on the device, but Android is blocking app access to that folder.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.black54,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: () async {
+                                final granted = await _ensureStorageAccess();
+                                if (!mounted) return;
+                                if (granted) {
+                                  _loadVideos();
+                                } else {
+                                  await openAppSettings();
+                                }
+                              },
+                              child: const Text('Grant storage access'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+              : displayList.isEmpty
                   ? const Center(
                       child: Text(
                         'No videos yet',
@@ -275,20 +417,81 @@ class _VideoManagerPageState extends State<VideoManagerPage> {
                     )
                   : RefreshIndicator(
                       onRefresh: _loadVideos,
-                      child: ListView.builder(
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          kToolbarHeight +
-                              MediaQuery.of(context).padding.top +
-                              8,
-                          16,
-                          90,
+                      child: CustomScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: ClampingScrollPhysics(),
                         ),
-                        itemCount: _videos.length,
-                        itemBuilder: (_, index) {
-                          final file = _videos[index];
-                          return _buildVideoCard(file);
-                        },
+                        slivers: [
+                          // Search Bar (Sliver)
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              kToolbarHeight +
+                                  MediaQuery.of(context).padding.top +
+                                  16,
+                              16,
+                              12,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: TextField(
+                                controller: _searchController,
+                                onChanged: _performSearch,
+                                decoration: InputDecoration(
+                                  hintText: 'Search videos...',
+                                  prefixIcon:
+                                      const Icon(Icons.search, color: Colors.grey),
+                                  suffixIcon: _searchQuery.isNotEmpty
+                                      ? GestureDetector(
+                                          onTap: () {
+                                            _searchController.clear();
+                                            _performSearch('');
+                                          },
+                                          child: const Icon(Icons.clear,
+                                              color: Colors.grey),
+                                        )
+                                      : null,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                        color: Colors.black12),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                        color: Colors.black12),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                        color: Colors.pinkAccent, width: 2),
+                                  ),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(horizontal: 12),
+                                ),
+                              ),
+                            ),
+                          ),
+                          // Video List (SliverList with optimizations)
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
+                            sliver: SliverList(
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                                  final file = displayList[index];
+                                  return RepaintBoundary(
+                                    key: ValueKey<String>(file.path),
+                                    child: _buildVideoCard(file),
+                                  );
+                                },
+                                childCount: displayList.length,
+                                addAutomaticKeepAlives: false,
+                                addRepaintBoundaries: true,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
           _buildBlurredAppBar(context),

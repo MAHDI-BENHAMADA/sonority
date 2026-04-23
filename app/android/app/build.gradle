@@ -14,6 +14,14 @@ if (localPropertiesFile.exists()) {
     }
 }
 
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+def hasReleaseKeystore = false
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+    hasReleaseKeystore = keystoreProperties['storeFile'] && file(keystoreProperties['storeFile']).exists()
+}
+
 android {
     namespace "com.mahdify.sonority"
 
@@ -39,28 +47,23 @@ android {
     }
 
     signingConfigs {
-        release {
-            // TODO: Fill in your actual keystore details (or load from keystore.properties for security)
-            // Example: Load from a properties file or environment variables
-            // def keystorePropertiesFile = rootProject.file("keystore.properties")
-            // def keystoreProperties = new Properties()
-            // keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-            // storeFile file(keystoreProperties['storeFile'])
-            // storePassword keystoreProperties['storePassword']
-            // keyAlias keystoreProperties['keyAlias']
-            // keyPassword keystoreProperties['keyPassword']
-
-            // Placeholder (replace with real values)
-            storeFile file('path/to/your.keystore')  // e.g., file('release.keystore')
-            storePassword 'your_store_password'
-            keyAlias 'your_key_alias'
-            keyPassword 'your_key_password'
+        if (hasReleaseKeystore) {
+            release {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release  // Use proper release config (secure for production)
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
         }
     }
 }
@@ -70,7 +73,7 @@ flutter {
 }
 
 dependencies {
-    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.24"  // Updated to match root Kotlin version
+    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.1.0"  // Updated to match root Kotlin version
     implementation 'androidx.core:core-ktx:1.10.1'
     implementation 'androidx.multidex:multidex:2.0.1'  // Required for multiDexEnabled
 
