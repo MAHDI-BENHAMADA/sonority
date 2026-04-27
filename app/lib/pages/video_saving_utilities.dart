@@ -7,6 +7,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' show join;
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
@@ -19,24 +20,81 @@ class VideoSavingUtilities {
   static AndroidDeviceInfo? _androidInfo;
   static String? _cachedStoragePath;
 
+  static bool _isVideoPermissionGranted(PermissionStatus status) {
+    return status.isGranted || status.isLimited;
+  }
+
+  static Future<bool> _canUseSharedStorage() async {
+    if (!Platform.isAndroid) return true;
+
+    _androidInfo ??= await DeviceInfoPlugin().androidInfo;
+    final sdkInt = _androidInfo!.version.sdkInt;
+
+    if (sdkInt >= 33) {
+      final status = await Permission.videos.status;
+      if (_isVideoPermissionGranted(status)) return true;
+
+      final result = await Permission.videos.request();
+      return _isVideoPermissionGranted(result);
+    }
+
+    final status = await Permission.storage.status;
+    if (status.isGranted) return true;
+
+    final result = await Permission.storage.request();
+    return result.isGranted;
+  }
+
+  static Future<bool> _canWriteToDirectory(Directory directory) async {
+    final probe = File(
+      join(directory.path,
+          '.write_probe_${DateTime.now().millisecondsSinceEpoch}.tmp'),
+    );
+
+    try {
+      await probe.writeAsString('ok', flush: true);
+      return await probe.exists();
+    } catch (_) {
+      return false;
+    } finally {
+      if (await probe.exists()) {
+        await probe.delete();
+      }
+    }
+  }
+
   /// Retrieves the application-specific storage path.
   static Future<String> getStoragePath() async {
     if (_cachedStoragePath != null) return _cachedStoragePath!;
+
+    Future<String> resolveFallbackPath() async {
+      final fallbackRoot = await getApplicationDocumentsDirectory();
+      final fallbackDir = Directory(join(fallbackRoot.path, 'sonority'));
+
+      if (!await fallbackDir.exists()) {
+        await fallbackDir.create(recursive: true);
+      }
+
+      _cachedStoragePath = fallbackDir.path;
+      return fallbackDir.path;
+    }
+
     try {
-      if (_androidInfo == null) {
-        _androidInfo = await DeviceInfoPlugin().androidInfo;
+      if (Platform.isAndroid && await _canUseSharedStorage()) {
+        final sharedDir = Directory('/storage/emulated/0/sonority');
+        if (!await sharedDir.exists()) {
+          await sharedDir.create(recursive: true);
+        }
+
+        if (await _canWriteToDirectory(sharedDir)) {
+          _cachedStoragePath = sharedDir.path;
+          return sharedDir.path;
+        }
       }
-      // Try specific folder first
-      final dir = Directory('/storage/emulated/0/sonority');
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
-      }
-      _cachedStoragePath = dir.path;
-      return dir.path;
+
+      return await resolveFallbackPath();
     } catch (_) {
-      final fallback = await getApplicationDocumentsDirectory();
-      _cachedStoragePath = fallback.path;
-      return fallback.path;
+      return await resolveFallbackPath();
     }
   }
 
