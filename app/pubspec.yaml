@@ -1,0 +1,82 @@
+name: app
+description: "A new Flutter project."
+publish_to: 'none' 
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  video_thumbnail: ^0.5.6
+  camera: ^0.10.6
+  path_provider: ^2.1.2
+  path: ^1.8.3
+  video_player: ^2.7.2
+  permission_handler: ^11.3.1
+  device_info_plus: ^9.1.2
+  audioplayers: ^6.4.0 
+  http: ^0.13.4
+  mime: ^1.0.4
+  firebase_core: ^3.15.1
+  shared_preferences: ^2.3.0
+  ffmpeg_kit_flutter_new: ^3.2.0
+  image: ^4.2.0
+  flutter_svg: ^2.0.9
+
+dev_dependencies:
+  patch_package: ^0.0.8
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.1 
+  flutter_launcher_icons: "^0.13.1"
+  flutter_native_splash: ^2.4.1
+  
+
+
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/sonority.png"
+  remove_alpha_ios: true
+  min_sdk_android: 21
+
+flutter_native_splash:
+  image: assets/splash.png
+  color: "#ffffff"
+  android: true
+  ios: true
+  android_gravity: center
+  ios_content_mode: center
+  fullscreen: true
+
+  android_12:
+    image: assets/splash.png
+    icon_background_color: "#ffffff"
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/fonts/Futura-Bold.otf
+    - assets/sonority.png
+    - assets/splash.png
+    - assets/svgs/aura_stage_0.svg
+    - assets/svgs/aura_stage_1.svg
+    - assets/svgs/aura_stage_2.svg
+    - assets/svgs/aura_stage_3.svg
+    - assets/svgs/aura_stage_4.svg
+    - assets/svgs/aura_stage_5.svg
+    - assets/svgs/aura_stage_6.svg
+    - assets/svgs/aura_stage_7.svg
+    - assets/svgs/aura_stage_8.svg
+ 
+
+  fonts:
+    - family: Futura
+      fonts:
+        - asset: assets/fonts/Futura-Bold.otf
+          weight: 700
